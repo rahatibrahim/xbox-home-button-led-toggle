@@ -1,0 +1,7 @@
+# Build output
+xbox-led-toggle
+xbox-led-test
+*.o
+
+# macOS
+.DS_Store
