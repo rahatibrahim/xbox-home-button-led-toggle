@@ -45,21 +45,34 @@ func setLED(_ device: IOHIDDevice, on: Bool) {
 // The controller still sends a report when Share goes down and another when it comes
 // up, so a press looks like two reports identical to the one before them (apart from
 // the sequence number). A press made while a stick or trigger is moving is missed.
+//
+// A stick pushed to its limit also repeats reports, because its value can't go any
+// higher. Those are ignored: an axis is at its limit, and they come only 8 ms after
+// the previous report.
 struct ShareDetector {
     private var last: [UInt8] = []
+    private var lastAt = 0.0
     private var downAt: Double?
+
+    private static func atLimit(_ r: [UInt8]) -> Bool {
+        func word(_ i: Int) -> UInt16 { UInt16(r[i]) | UInt16(r[i + 1]) << 8 }
+        return [6, 8].contains { word($0) >= 0x03FF }                                   // triggers
+            || [10, 12, 14, 16].contains { word($0) == 0x7FFF || word($0) == 0x8000 }   // sticks
+    }
 
     /// Feed every 0x20 report; returns true when a Share press completes.
     mutating func isPress(_ report: [UInt8], at time: Double) -> Bool {
         guard report.count >= 18 else { return false }
         var current = report
         current[2] = 0                                  // ignore the sequence number
-        defer { last = current }
+        let gap = time - lastAt
+        defer { last = current; lastAt = time }
         let buttonsUp = current[4] == 0 && current[5] == 0
         guard current == last, buttonsUp else {
             if !buttonsUp { downAt = nil }
             return false
         }
+        guard gap > 0.012, !Self.atLimit(current) else { return false }
         if let down = downAt, time - down < 0.8 {
             guard time - down > 0.03 else { return false }  // too quick for a finger
             downAt = nil
