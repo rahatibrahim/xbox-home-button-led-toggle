@@ -1,7 +1,9 @@
 # Xbox Home Button LED Toggle
 
-Press the **Xbox button** on a wired Xbox Series X|S controller to turn its light
-off. Press it again to turn it back on. macOS only.
+Press the **Share button** on a wired Xbox Series X|S controller to turn the Xbox
+button's light off. Press it again to turn it back on. macOS only.
+
+Keep the sticks and triggers still when you press Share, or the press may be missed.
 
 ## Install
 
@@ -46,4 +48,9 @@ rm -rf ~/Library/Application\ Support/XboxLEDToggle ~/Library/LaunchAgents/local
 
 macOS's built-in Xbox driver blocks the controller's LED command. The tool hides
 that command inside a message the driver does allow, and the controller still
-reads it. A macOS or controller update could stop this from working.
+reads it.
+
+The driver also cuts off the Share button's data, so the tool recognises a press by
+the two unchanged messages the controller sends when Share goes down and up.
+
+A macOS or controller update could stop either part from working.

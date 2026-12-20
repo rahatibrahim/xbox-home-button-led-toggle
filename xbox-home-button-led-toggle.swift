@@ -1,9 +1,9 @@
-// XboxLEDToggle: press the Xbox (Home) button to toggle the button's LED.
+// XboxLEDToggle: press the Share button to toggle the Xbox button's LED.
 //
 // Apple's XboxGamepad driver forwards HID output reports to the controller as raw
 // GIP packets, but only report 0x01 (13 bytes) and 0x05 (5 bytes). The LED command
 // (GIP 0x0A) is blocked, so it is packed after a short 0x01 message in one report.
-// Input reports are also raw GIP: report 0x07 is the Home/guide button.
+// Input reports are also raw GIP: report 0x20 carries buttons, triggers and sticks.
 //
 // The LED state is remembered and re-applied when the controller reconnects.
 
@@ -41,10 +41,39 @@ func setLED(_ device: IOHIDDevice, on: Bool) {
     log("LED \(on ? "on" : "off") -> \(r == kIOReturnSuccess ? "ok" : String(format: "error 0x%08x", r))")
 }
 
+// Apple's driver cuts input reports to 19 bytes, which drops the Share button's bit.
+// The controller still sends a report when Share goes down and another when it comes
+// up, so a press looks like two reports identical to the one before them (apart from
+// the sequence number). A press made while a stick or trigger is moving is missed.
+struct ShareDetector {
+    private var last: [UInt8] = []
+    private var downAt: Double?
+
+    /// Feed every 0x20 report; returns true when a Share press completes.
+    mutating func isPress(_ report: [UInt8], at time: Double) -> Bool {
+        guard report.count >= 18 else { return false }
+        var current = report
+        current[2] = 0                                  // ignore the sequence number
+        defer { last = current }
+        let buttonsUp = current[4] == 0 && current[5] == 0
+        guard current == last, buttonsUp else {
+            if !buttonsUp { downAt = nil }
+            return false
+        }
+        if let down = downAt, time - down < 0.8 {
+            guard time - down > 0.03 else { return false }  // too quick for a finger
+            downAt = nil
+            return true
+        }
+        downAt = time
+        return false
+    }
+}
+
 final class DeviceState {
     let device: IOHIDDevice
     let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
-    var homeDown = false
+    var share = ShareDetector()
     init(_ d: IOHIDDevice) { device = d }
 }
 var devices: [DeviceState] = []
@@ -55,14 +84,11 @@ let inputCallback: IOHIDReportCallback = { context, _, _, _, reportID, report, l
     if verbose && reportID != 0x20 {
         log("report 0x\(String(reportID, radix: 16)): \(bytes.map { String(format: "%02x", $0) }.joined(separator: " "))")
     }
-    // GIP guide message: [0x07, flags, seq, len, state, ...]; state bit 0 = pressed
-    guard reportID == 0x07, bytes.count >= 5, bytes[0] == 0x07 else { return }
-    let down = bytes[4] & 0x01 != 0
-    if down && !st.homeDown {
+    guard reportID == 0x20 else { return }
+    if st.share.isPress(bytes, at: ProcessInfo.processInfo.systemUptime) {
         ledOn.toggle()
         setLED(st.device, on: ledOn)
     }
-    st.homeDown = down
 }
 
 let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
